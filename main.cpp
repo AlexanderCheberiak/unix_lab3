@@ -8,32 +8,23 @@
 
 // Структура для обміну даними через mmap
 struct SharedData {
-    volatile int f_done; // Прапорець завершення f(x) (0 - працює, 1 - завершено)
-    volatile int f_res;  // Результат f(x)
-    volatile int g_done; // Прапорець завершення g(x)
-    volatile int g_res;  // Результат g(x)
+    volatile int f_done; 
+    volatile int f_res;  
+    volatile int g_done; 
+    volatile int g_res;  
 };
 
-// ==========================================================
-// Ваші "чисті" функції. Викладач може змінювати їхній вміст.
-// ==========================================================
+
 int f(int x) {
-    // Приклад 1: зациклення
-    // while(true) {} 
-    
-    // Приклад 2: довге обчислення, що повертає 0 (спровокує швидке завершення)
-    // sleep(5); return 0;
     
     sleep(2);
     return 10;
 }
 
 int g(int x) {
-    // Приклад: зависання
     sleep(15); 
     return x * 2;
 }
-// ==========================================================
 
 int main() {
     int x;
@@ -43,7 +34,7 @@ int main() {
         return 1;
     }
 
-    // 1. Створення спільного файлу для mmap
+    // Створення спільного файлу для mmap
     const char* filename = "shared_calc.bin";
     int fd = open(filename, O_CREAT | O_RDWR | O_TRUNC, 0666);
     if (fd == -1) {
@@ -72,7 +63,6 @@ int main() {
     shared->f_done = 0;
     shared->g_done = 0;
 
-    // 2. Запуск процесу для f(x)
     pid_t pid_f = fork();
     if (pid_f == 0) {
         int res = f(x);
@@ -81,7 +71,6 @@ int main() {
         exit(0);
     }
 
-    // 3. Запуск процесу для g(x)
     pid_t pid_g = fork();
     if (pid_g == 0) {
         int res = g(x);
@@ -90,16 +79,16 @@ int main() {
         exit(0);
     }
 
-    // 4. Головний цикл (опитування з таймаутами)
+    // опитування з таймаутами
     bool ask_user = true;
     int time_elapsed_ms = 0;
-    const int CHECK_INTERVAL_MS = 100; // Інтервал перевірки (100 мс)
+    const int CHECK_INTERVAL_MS = 100;
 
     while (true) {
-        // Перевірка лінивих обчислень (Кліні: 0 * x = 0)
+        // Перевірка лінивих обчислень
         if (shared->f_done && shared->f_res == 0) {
             std::cout << "\n[!] f(x) повернула 0. Обчислення g(x) скасовується.\n";
-            kill(pid_g, SIGKILL); // Примусово зупиняємо g(x), бо вона "чиста" і не знає про зупинку
+            kill(pid_g, SIGKILL);
             std::cout << "Результат: 0\n";
             break;
         }
@@ -110,18 +99,15 @@ int main() {
             break;
         }
 
-        // Перевірка, чи обидві функції успішно завершились з ненульовим результатом
         if (shared->f_done && shared->g_done) {
             std::cout << "\nОбидві функції успішно завершили обчислення.\n";
             std::cout << "Результат: " << (shared->f_res * shared->g_res) << "\n";
             break;
         }
 
-        // Чекаємо 100 мілісекунд
         usleep(CHECK_INTERVAL_MS * 1000);
         time_elapsed_ms += CHECK_INTERVAL_MS;
 
-        // Кожні 10 секунд (10 000 мс) запитуємо користувача
         if (ask_user && time_elapsed_ms >= 10000) {
             std::cout << "\nМинуло 10 секунд. Оберіть дію:\n"
                       << "1) Продовжити обчислення\n"
@@ -133,26 +119,21 @@ int main() {
             std::cin >> choice;
 
             if (choice == 2) {
-                // Вбиваємо обидва процеси, якщо користувач обрав зупинку
                 kill(pid_f, SIGKILL);
                 kill(pid_g, SIGKILL);
                 std::cout << "Обчислення зупинено користувачем. Результат не визначено.\n";
                 break;
             } else if (choice == 3) {
-                ask_user = false; // Вимикаємо подальші запити
+                ask_user = false; 
             }
-            
-            // Скидаємо таймер незалежно від того, вибрали 1 чи 3
             time_elapsed_ms = 0; 
         }
     }
 
-    // 5. Очищення ресурсів
-    // Дочекаємось завершення зомбі-процесів
+    // Очищення ресурсів
     waitpid(pid_f, NULL, 0);
     waitpid(pid_g, NULL, 0);
 
-    // Звільняємо пам'ять і видаляємо файл
     munmap(shared, sizeof(SharedData));
     close(fd);
     unlink(filename);
